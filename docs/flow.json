@@ -1,0 +1,665 @@
+{
+  "schema_version": "toolrepo-flow/1",
+  "tool": "Keshet",
+  "category": "variantcalling",
+  "source": {
+    "files": [
+      "bam_stream.py",
+      "build.sh",
+      "keshet.cpp",
+      "run.sh"
+    ]
+  },
+  "author": {
+    "model": "gpt-6-astra",
+    "date": "2026-11-12"
+  },
+  "inputs": [
+    {
+      "id": "reads",
+      "label": "Aligned reads",
+      "format": "BAM",
+      "read": true
+    },
+    {
+      "id": "reference",
+      "label": "Reference",
+      "format": "FASTA",
+      "read": true
+    }
+  ],
+  "stages": [
+    {
+      "id": "load",
+      "title": "Load reference and platform",
+      "detail": "Load chr20 FASTA; stream BAM; use the first read-group PL to select thresholds, defaulting to Illumina.",
+      "methods": [],
+      "condition": null,
+      "drops": null,
+      "reads": [
+        "reads",
+        "reference"
+      ],
+      "evidence": [
+        {
+          "file": "run.sh",
+          "lines": [
+            20,
+            20
+          ],
+          "snippet": "python3 \"$script_dir/bam_stream.py\" \"$bam\" | \"$script_dir/keshet\" \"$ref\" \"$out\" \"$threads\""
+        },
+        {
+          "file": "bam_stream.py",
+          "lines": [
+            11,
+            12
+          ],
+          "snippet": "with gzip.open(sys.argv[1], \"rb\") as source:"
+        },
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            151,
+            175
+          ],
+          "snippet": "in_chr20 = (name == \"chr20\");"
+        },
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            179,
+            195
+          ],
+          "snippet": "string pl = uppercase(field.substr(3));"
+        },
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            378,
+            404
+          ],
+          "snippet": "Params params = params_for(platform);"
+        }
+      ]
+    },
+    {
+      "id": "quality",
+      "title": "Filter reads and count bases",
+      "detail": "Illumina/PacBio/ONT: MAPQ ≥5/1/5, SNP Q ≥16/8/9, insertion Q ≥12/6/8; trim 6/20/25 end bases.",
+      "methods": [
+        "read_and_base_quality/read_selection/alignment_quality_filters"
+      ],
+      "condition": null,
+      "drops": "flagged reads; low-quality bases",
+      "reads": [],
+      "evidence": [
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            32,
+            46
+          ],
+          "snippet": "int min_mapq = 5;"
+        },
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            200,
+            223
+          ],
+          "snippet": "p.min_snp_bq = 8;"
+        },
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            258,
+            261
+          ],
+          "snippet": "return q == 255 ? 30 : q;"
+        },
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            432,
+            445
+          ],
+          "snippet": "if (flag & (BAM_FUNMAP | BAM_FSECONDARY | BAM_FQCFAIL | BAM_FDUP | BAM_FSUPPLEMENTARY)) continue;"
+        },
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            451,
+            466
+          ],
+          "snippet": "if (qual_at(qual, qp) < params.min_snp_bq) continue;"
+        },
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            470,
+            480
+          ],
+          "snippet": "qp < 0 || qp >= l_seq || qual_at(qual, qp) < params.min_indel_bq) {"
+        }
+      ]
+    },
+    {
+      "id": "normalize",
+      "title": "Left-align CIGAR indels",
+      "detail": "Shift 1–40 bp insertions and deletions left through repeats; add a preceding reference anchor.",
+      "methods": [
+        "representation_and_merging/allele_normalisation/indel_left_alignment"
+      ],
+      "condition": null,
+      "drops": "long gaps; unanchored deletions",
+      "reads": [],
+      "evidence": [
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            274,
+            282
+          ],
+          "snippet": "while (start > 0 && !ins.empty() && ref[start - 1] == ins.back()) {"
+        },
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            284,
+            290
+          ],
+          "snippet": "while (start > 0 && start + len - 1 < n && ref[start - 1] == ref[start + len - 1]) {"
+        },
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            471,
+            471
+          ],
+          "snippet": "if (len > 0 && len <= params.max_indel && rpos > 0 && rpos < static_cast<int32_t>(ref.size())) {"
+        },
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            481,
+            485
+          ],
+          "snippet": "auto norm = normalize_insertion(ref, rpos, ins);"
+        },
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            491,
+            500
+          ],
+          "snippet": "int32_t start = normalize_deletion_start(ref, rpos, len);"
+        }
+      ]
+    },
+    {
+      "id": "ont_gate",
+      "title": "Suppress early indel events",
+      "detail": "Discard the first two eligible indel observations per normalized anchor, shared across alleles.",
+      "methods": [],
+      "condition": "If ONT reads",
+      "drops": "first two events per anchor",
+      "reads": [],
+      "evidence": [
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            211,
+            223
+          ],
+          "snippet": "p.indel_prefilter = 2;"
+        },
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            308,
+            314
+          ],
+          "snippet": "bool pass = count >= threshold;"
+        },
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            408,
+            412
+          ],
+          "snippet": "if (params.indel_prefilter > 0) indel_prefilter.resize(ref.size());"
+        },
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            484,
+            484
+          ],
+          "snippet": "if (passes_indel_prefilter(indel_prefilter, norm.first, params.indel_prefilter)) {"
+        },
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            499,
+            499
+          ],
+          "snippet": "if (passes_indel_prefilter(indel_prefilter, vpos, params.indel_prefilter)) {"
+        }
+      ]
+    },
+    {
+      "id": "pool",
+      "title": "Pool normalized indel support",
+      "detail": "Count each (position, REF, ALT) key and forward-strand support; counters saturate at 65,535.",
+      "methods": [],
+      "condition": null,
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            292,
+            305
+          ],
+          "snippet": "IndelKey key{pos, std::move(ref_allele), std::move(alt_allele)};"
+        },
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            302,
+            305
+          ],
+          "snippet": "IndelSupport& support = indels[key];"
+        },
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            270,
+            272
+          ],
+          "snippet": "if (value != numeric_limits<uint16_t>::max()) ++value;"
+        },
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            485,
+            485
+          ],
+          "snippet": "add_indel(indels, ref, norm.first, string(1, ref[norm.first]), norm.second, fwd);"
+        },
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            500,
+            500
+          ],
+          "snippet": "add_indel(indels, ref, vpos, ref_allele, alt_allele, fwd);"
+        }
+      ]
+    },
+    {
+      "id": "snp_select",
+      "title": "Select SNP alleles",
+      "detail": "Depth 3–500; support ≥2 at ≥17 % (ONT ≥3 at ≥22 %); require ≥2 % minor strand if support ≥5.",
+      "methods": [
+        "candidate_discovery/pileup_thresholds/allele_count_and_fraction_threshold"
+      ],
+      "condition": null,
+      "drops": "low-support or strand-biased SNPs",
+      "reads": [],
+      "evidence": [
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            32,
+            45
+          ],
+          "snippet": "double snp_min_frac = 0.17;"
+        },
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            211,
+            222
+          ],
+          "snippet": "p.snp_min_frac = 0.22;"
+        },
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            517,
+            538
+          ],
+          "snippet": "if (depth < 3 || depth > params.max_depth) continue;"
+        },
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            540,
+            548
+          ],
+          "snippet": "if (best_count >= 5 && strand_ratio(alt_fwd, best_count) < 0.02) continue;"
+        },
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            544,
+            549
+          ],
+          "snippet": "static_cast<double>(alts[1].first) / depth >= 0.18 &&"
+        }
+      ]
+    },
+    {
+      "id": "snp_genotype",
+      "title": "Score diploid SNP genotypes",
+      "detail": "Maximize prior-weighted count log scores over non-0/0 genotypes; compare with 0/0 for QUAL, clipped to 1–999.",
+      "methods": [
+        "genotype_model/bayesian_genotyping/site_genotype_posterior"
+      ],
+      "condition": null,
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            321,
+            334
+          ],
+          "snippet": "gl += static_cast<double>(obs[i]) * log(p);"
+        },
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            551,
+            565
+          ],
+          "snippet": "if (!has_alt) continue;"
+        },
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            568,
+            582
+          ],
+          "snippet": "for (int idx : allele_idxs) call.alts.emplace_back(1, bases[idx]);"
+        },
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            583,
+            586
+          ],
+          "snippet": "call.qual = min(999.0, max(1.0, (best_gl - ref_gl) * 4.342944819));"
+        }
+      ]
+    },
+    {
+      "id": "indel_select",
+      "title": "Select indel alleles",
+      "detail": "Depth 3–500; support ≥2, fraction ≥16/20/25 % (Illumina/PacBio/ONT); minor strand ≥2 % if support ≥5.",
+      "methods": [],
+      "condition": null,
+      "drops": "weak or excess indel alleles",
+      "reads": [],
+      "evidence": [
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            32,
+            45
+          ],
+          "snippet": "double indel_min_frac = 0.16;"
+        },
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            200,
+            223
+          ],
+          "snippet": "p.indel_min_frac = 0.20;"
+        },
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            211,
+            223
+          ],
+          "snippet": "p.indel_min_frac = 0.25;"
+        },
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            591,
+            604
+          ],
+          "snippet": "if (support.count < params.indel_min_alt) continue;"
+        },
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            595,
+            603
+          ],
+          "snippet": "if (depth < 3 || depth > params.max_depth) continue;"
+        },
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            606,
+            624
+          ],
+          "snippet": "sort(here.begin(), here.end(), better_indel);"
+        },
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            618,
+            624
+          ],
+          "snippet": "here[0].count + here[1].count >= max(3, depth / 2)) {"
+        }
+      ]
+    },
+    {
+      "id": "merge",
+      "title": "Pad indels to a common allele",
+      "detail": "Pad up to two compatible indel ALTs to the longest REF; remove duplicate padded ALTs.",
+      "methods": [
+        "representation_and_merging/site_resolution/multiallelic_record_merging"
+      ],
+      "condition": null,
+      "drops": "incompatible or duplicate ALTs",
+      "reads": [],
+      "evidence": [
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            626,
+            631
+          ],
+          "snippet": "if (allele.ref.size() > call.ref.size()) call.ref = allele.ref;"
+        },
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            632,
+            638
+          ],
+          "snippet": "string alt = allele.alt + call.ref.substr(allele.ref.size());"
+        },
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            632,
+            639
+          ],
+          "snippet": "if (find(call.alts.begin(), call.alts.end(), alt) == call.alts.end()) {"
+        }
+      ]
+    },
+    {
+      "id": "indel_genotype",
+      "title": "Assign indel genotypes",
+      "detail": "1/1 if lone allele >78 %, else 0/1; 1/2 for two ALTs; QUAL=min(999,20+10×top count).",
+      "methods": [
+        "genotype_model/rule_based_genotyping/allele_fraction_rule"
+      ],
+      "condition": null,
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            640,
+            646
+          ],
+          "snippet": "call.gt = call.alts.size() == 2 ? \"1/2\" : \"0/1\";"
+        },
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            640,
+            646
+          ],
+          "snippet": "call.gt = frac > 0.78 ? \"1/1\" : \"0/1\";"
+        },
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            646,
+            646
+          ],
+          "snippet": "call.qual = min(999.0, 20.0 + 10.0 * here[0].count);"
+        }
+      ]
+    },
+    {
+      "id": "deduplicate",
+      "title": "Sort and deduplicate calls",
+      "detail": "Sort by position, REF length and ALT; remove identical (position, REF, ALT) records.",
+      "methods": [],
+      "condition": null,
+      "drops": "duplicate variant records",
+      "reads": [],
+      "evidence": [
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            651,
+            655
+          ],
+          "snippet": "if (a.pos != b.pos) return a.pos < b.pos;"
+        },
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            659,
+            665
+          ],
+          "snippet": "deduped.back().ref == call.ref && deduped.back().alts == call.alts) {"
+        }
+      ]
+    },
+    {
+      "id": "fallback",
+      "title": "Fill an empty call set",
+      "detail": "Set REF to the first A/C/G/T reference base, ALT '.', GT 0/0 and QUAL 0 before VCF output.",
+      "methods": [],
+      "condition": "If no calls remain",
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            667,
+            674
+          ],
+          "snippet": "if (deduped.empty()) {"
+        },
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            667,
+            674
+          ],
+          "snippet": "deduped.push_back({static_cast<int32_t>(i), string(1, ref[i]), {\".\"}, \"0/0\", \".\", 0.0});"
+        },
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            676,
+            676
+          ],
+          "snippet": "write_vcf(out_path, deduped, ref.size());"
+        },
+        {
+          "file": "keshet.cpp",
+          "lines": [
+            346,
+            366
+          ],
+          "snippet": "out << \"\\t\" << call.qual << \"\\tPASS\\t\" << call.info << \"\\tGT\\t\" << call.gt << \"\\n\";"
+        }
+      ]
+    }
+  ],
+  "rows": [
+    [
+      "load"
+    ],
+    [
+      "quality"
+    ],
+    [
+      "normalize"
+    ],
+    [
+      "ont_gate"
+    ],
+    [
+      "pool"
+    ],
+    [
+      "snp_select"
+    ],
+    [
+      "snp_genotype"
+    ],
+    [
+      "indel_select"
+    ],
+    [
+      "merge"
+    ],
+    [
+      "indel_genotype"
+    ],
+    [
+      "deduplicate"
+    ],
+    [
+      "fallback"
+    ]
+  ],
+  "loops": [
+    {
+      "first_row": 1,
+      "last_row": 4,
+      "label": "For each BAM alignment"
+    }
+  ],
+  "bypass": [],
+  "outputs": [
+    {
+      "id": "variants",
+      "label": "Variant calls",
+      "format": "VCF 4.2; chr20; FORMAT: GT; INFO: DP, AO"
+    }
+  ]
+}

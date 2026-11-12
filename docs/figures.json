@@ -1,0 +1,26 @@
+{
+  "flow_has_accent_key": true,
+  "flow_stage_count": 12,
+  "flow_stage_titles": [
+    "Load reference and platform",
+    "Filter reads and count bases",
+    "Left-align CIGAR indels",
+    "Suppress early indel events",
+    "Pool normalized indel support",
+    "Select SNP alleles",
+    "Score diploid SNP genotypes",
+    "Select indel alleles",
+    "Pad indels to a common allele",
+    "Assign indel genotypes",
+    "Sort and deduplicate calls",
+    "Fill an empty call set"
+  ],
+  "tool": "Keshet",
+  "category": "variantcalling",
+  "ontology_task": "variantcalling",
+  "feed_date": "2026-11-11",
+  "ontology_row_count": 28,
+  "tool_method_count": 6,
+  "ontology_outside_count": 1,
+  "ontology_alt": "Keshet ranks 5 of 16 in variantcalling (Combined 84.1, SOTA baseline 81.4). It uses 6 ontology methods; 1 is outside the reference library (1 published in field)."
+}
