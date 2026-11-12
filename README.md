@@ -22,14 +22,12 @@ Rank 5 of 16 in the variantcalling Software Ranking, feed of 2026-11-11.
 
 *Figure 1. How Keshet works. Steps of the default run in the benchmark, summarised by an LLM from the benchmarked source, each anchored to code lines. Tags name the ontology slot. ◆ step uses a method outside the reference library (figure 2).*
 
-Python gzip decompression feeds BAM bytes to a C++ caller.
-Read-flag, mapping-quality, base-quality and read-end filters produce strand-aware base counts and left-normalized CIGAR indel counts.
-Depth, support, allele-fraction and strand filters select candidates.
-SNVs receive the best non-reference diploid genotype under a fixed-error likelihood with priors.
-Indels use support fractions to choose heterozygous or homozygous genotypes; two supported alternatives can form a padded multiallelic record.
-For ONT, a position prefilter discards the first two indel observations at each normalized anchor before counting allele support.
-The caller sorts and deduplicates records and writes PASS VCF with GT and depth annotations.
-Indel QUAL is a support-based score, and no local realignment supplies additional indel evidence.
+- For ONT, discard the first two indel observations at each normalized anchor before counting support
+- Select candidates with depth, support, allele-fraction and strand filters
+- Choose the best non-reference diploid SNV genotype using fixed-error likelihoods with priors
+- Choose heterozygous or homozygous indel genotypes from support fractions
+- Use no local realignment for additional indel evidence
+- Write sorted, deduplicated PASS VCF records with GT and depth annotations
 
 ## Design compared with established tools
 
